@@ -92,17 +92,19 @@ pub async fn run(config: AppConfig, config_path: PathBuf) -> Result<()> {
 
                         IpcCommand::ListWatches => {
                             let st = state.lock().await;
-                            let watches: Vec<WatchStatus> = st.engine
-                                .list_watches()
-                                .into_iter()
-                                .map(|(config, stats)| WatchStatus {
+                            let mut watches = Vec::new();
+                            for (config, stats) in st.engine.list_watches() {
+                                let last_backup = stats.last_backup.lock().await
+                                    .map(|dt| dt.to_rfc3339());
+                                let last_error = stats.last_error.lock().await.clone();
+                                watches.push(WatchStatus {
                                     config: config.clone(),
                                     files_backed_up: stats.files_backed_up.load(Ordering::Relaxed),
-                                    last_backup: None,
-                                    last_error: None,
+                                    last_backup,
+                                    last_error,
                                     is_watching: true,
-                                })
-                                .collect();
+                                });
+                            }
                             IpcResponse::Ok(ResponseData::WatchList(watches))
                         }
 
