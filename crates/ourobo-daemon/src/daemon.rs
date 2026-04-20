@@ -144,28 +144,30 @@ pub async fn run(config: AppConfig, config_path: PathBuf) -> Result<()> {
 
                         IpcCommand::RemoveWatch { id } => {
                             let mut st = state.lock().await;
-                            // Save the watch config before removing, for rollback
+                            if !st.engine.has_watch(&id) {
+                                return IpcResponse::Error {
+                                    message: format!("watch not found: {id}"),
+                                };
+                            }
+                            // Persist removal to config first, so we can roll back
+                            // without leaving the engine in an inconsistent state.
                             let removed_watch = st.config.watches
                                 .iter()
                                 .find(|w| w.id == id)
                                 .cloned();
-                            match st.engine.remove_watch(&id) {
-                                Ok(()) => {
-                                    st.config.watches.retain(|w| w.id != id);
-                                    if let Err(e) = st.save_config() {
-                                        // Roll back: re-add to config (engine watch is gone,
-                                        // but it will be restored on next daemon restart)
-                                        if let Some(watch) = removed_watch {
-                                            st.config.watches.push(watch);
-                                        }
-                                        return IpcResponse::Error { message: e };
-                                    }
-                                    IpcResponse::Ok(ResponseData::WatchRemoved { id })
+                            st.config.watches.retain(|w| w.id != id);
+                            if let Err(e) = st.save_config() {
+                                // Roll back config
+                                if let Some(watch) = removed_watch {
+                                    st.config.watches.push(watch);
                                 }
-                                Err(e) => IpcResponse::Error {
-                                    message: e.to_string(),
-                                },
+                                return IpcResponse::Error { message: e };
                             }
+                            // Config saved successfully — now remove from engine
+                            if let Err(e) = st.engine.remove_watch(&id) {
+                                tracing::error!("config saved but engine removal failed: {e}");
+                            }
+                            IpcResponse::Ok(ResponseData::WatchRemoved { id })
                         }
 
                         IpcCommand::SetWatchEnabled { id: _, enabled: _ } => {
