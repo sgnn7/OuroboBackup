@@ -68,9 +68,16 @@ impl IpcServer {
                                     let err_resp = IpcResponse::Error {
                                         message: format!("invalid command: {e}"),
                                     };
-                                    let mut resp_json = serde_json::to_string(&err_resp).unwrap();
-                                    resp_json.push('\n');
-                                    if writer.write_all(resp_json.as_bytes()).await.is_err() {
+                                    let resp_json = match serde_json::to_string(&err_resp) {
+                                        Ok(mut j) => { j.push('\n'); j }
+                                        Err(e) => {
+                                            tracing::error!("failed to serialize IPC error response: {e}");
+                                            break;
+                                        }
+                                    };
+                                    if writer.write_all(resp_json.as_bytes()).await.is_err()
+                                        || writer.flush().await.is_err()
+                                    {
                                         break;
                                     }
                                     continue;
@@ -78,9 +85,16 @@ impl IpcServer {
                             };
 
                             let response = handler(cmd).await;
-                            let mut resp_json = serde_json::to_string(&response).unwrap();
-                            resp_json.push('\n');
-                            if writer.write_all(resp_json.as_bytes()).await.is_err() {
+                            let resp_json = match serde_json::to_string(&response) {
+                                Ok(mut j) => { j.push('\n'); j }
+                                Err(e) => {
+                                    tracing::error!("failed to serialize IPC response: {e}");
+                                    break;
+                                }
+                            };
+                            if writer.write_all(resp_json.as_bytes()).await.is_err()
+                                || writer.flush().await.is_err()
+                            {
                                 break;
                             }
                         }

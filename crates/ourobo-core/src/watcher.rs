@@ -20,7 +20,7 @@ impl FileWatcher {
             move |events: Result<Vec<notify_debouncer_mini::DebouncedEvent>, notify::Error>| {
                 match events {
                     Err(e) => {
-                        eprintln!("watcher error: {e}");
+                        tracing::error!("watcher error: {e}");
                     }
                     Ok(events) => {
                         for event in events {
