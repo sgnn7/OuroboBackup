@@ -90,17 +90,20 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 LOG_DIR="$HOME/.ourobo"
 mkdir -p "$LOG_DIR"
 
-# Start daemon in background if not already running
+# Start daemon in background if not already running.
+# Use nohup + disown so it's fully detached from this process tree.
+# macOS tracks the launcher's process tree to determine if the app
+# is "still running" — detaching prevents stale Dock state.
 if ! "$DIR/ourobo-cli" ping >/dev/null 2>&1; then
-    "$DIR/ourobo-daemon" >> "$LOG_DIR/daemon.log" 2>&1 &
+    nohup "$DIR/ourobo-daemon" >> "$LOG_DIR/daemon.log" 2>&1 &
     DAEMON_PID=$!
+    disown $DAEMON_PID
 
     # Wait for daemon to be ready (up to 5 seconds)
     for _ in $(seq 1 50); do
         if "$DIR/ourobo-cli" ping >/dev/null 2>&1; then
             break
         fi
-        # Fast-fail if daemon process already exited
         if ! kill -0 "$DAEMON_PID" 2>/dev/null; then
             break
         fi
@@ -113,14 +116,17 @@ if ! "$DIR/ourobo-cli" ping >/dev/null 2>&1; then
     fi
 fi
 
-# Start tray icon in background (if present)
+# Start tray icon if present and not already running
 if [ -x "$DIR/ourobo-tray" ]; then
-    "$DIR/ourobo-tray" >> "$LOG_DIR/tray.log" 2>&1 &
+    nohup "$DIR/ourobo-tray" >> "$LOG_DIR/tray.log" 2>&1 &
+    disown $!
 elif [ -f "$DIR/ourobo-tray" ]; then
     echo "WARNING: ourobo-tray exists but is not executable" >> "$LOG_DIR/tray.log"
 fi
 
-# Launch GUI
+# Launch GUI — exec replaces this process so macOS tracks only
+# the GUI. When it exits, macOS knows the app closed and will
+# relaunch on Dock/Spotlight click.
 exec "$DIR/ourobo-gui"
 LAUNCHER
 chmod +x "$APP_MACOS/ourobo-launcher"
