@@ -173,6 +173,61 @@ impl BackupEngine {
             .collect()
     }
 
+    /// Perform a full sync of all files from source to target for the given watch.
+    /// Walks the entire source directory, respects exclude patterns, and copies
+    /// every non-excluded file to the backup target.
+    pub async fn trigger_backup(&self, id: &str) -> crate::Result<u64> {
+        let handle = self
+            .watches
+            .get(id)
+            .ok_or_else(|| crate::OuroboError::WatchNotFound(id.to_string()))?;
+
+        let source = &handle.config.source;
+        let exclude_set = build_exclude_set(&handle.config.exclude)?;
+        let backend: Arc<dyn BackupBackend> = match &handle.config.target {
+            crate::config::TargetConfig::Local { path } => {
+                Arc::new(crate::backend::local::LocalFsBackend::new(path.clone()))
+            }
+            crate::config::TargetConfig::Smb { .. } => {
+                return Err(crate::OuroboError::Backend(
+                    "SMB backend not yet implemented".to_string(),
+                ));
+            }
+        };
+
+        let mut copied: u64 = 0;
+        let mut dirs = vec![source.clone()];
+
+        while let Some(dir) = dirs.pop() {
+            let mut entries = tokio::fs::read_dir(&dir).await?;
+            while let Ok(Some(entry)) = entries.next_entry().await {
+                let path = entry.path();
+                if is_excluded(&path, source, &exclude_set) {
+                    continue;
+                }
+                let file_type = entry.file_type().await?;
+                if file_type.is_dir() {
+                    dirs.push(path);
+                } else if file_type.is_file() {
+                    let relative = path.strip_prefix(source).map_err(|e| {
+                        crate::OuroboError::Backend(format!("strip prefix error: {e}"))
+                    })?;
+                    backend.copy_file(&path, relative).await?;
+                    copied += 1;
+                }
+            }
+        }
+
+        // Update stats
+        handle
+            .stats
+            .files_backed_up
+            .fetch_add(copied, Ordering::Relaxed);
+        *handle.stats.last_backup.lock().await = Some(chrono::Utc::now());
+
+        Ok(copied)
+    }
+
     pub fn has_watch(&self, id: &str) -> bool {
         self.watches.contains_key(id)
     }

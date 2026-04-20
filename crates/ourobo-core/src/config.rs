@@ -84,6 +84,13 @@ pub fn default_ipc_path() -> PathBuf {
     }
 }
 
+pub fn gui_lock_path() -> PathBuf {
+    dirs::home_dir()
+        .unwrap_or_else(|| PathBuf::from("/tmp"))
+        .join(".ourobo")
+        .join("gui.lock")
+}
+
 pub fn default_config_path() -> PathBuf {
     dirs::config_dir()
         .unwrap_or_else(|| {

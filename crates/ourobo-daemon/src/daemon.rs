@@ -172,9 +172,16 @@ pub async fn run(config: AppConfig, config_path: PathBuf) -> Result<()> {
                             }
                         }
 
-                        IpcCommand::TriggerBackup { id: _ } => {
-                            IpcResponse::Error {
-                                message: "manual backup trigger not yet implemented".to_string(),
+                        IpcCommand::TriggerBackup { id } => {
+                            let st = state.lock().await;
+                            match st.engine.trigger_backup(&id).await {
+                                Ok(count) => {
+                                    tracing::info!("manual backup complete for {id}: {count} files copied");
+                                    IpcResponse::Ok(ResponseData::BackupTriggered { id })
+                                }
+                                Err(e) => IpcResponse::Error {
+                                    message: format!("backup failed: {e}"),
+                                },
                             }
                         }
 

@@ -19,3 +19,4 @@ anyhow = { workspace = true }
 rfd = { workspace = true }
 uuid = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["png"] }
+fs2 = { workspace = true }
